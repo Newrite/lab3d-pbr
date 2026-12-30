@@ -17,7 +17,7 @@ $Pbr = (Resolve-Path .\target\release\pbr.exe).Path
 $env:LAB3D_ROOT = Join-Path $HOME 'Lab3D'
 & $Pbr doctor --json
 & $Pbr search 'black leather' --limit 8 --sheet leather.png
-& $Pbr plan ambientcg:Leather031 --maps base_color,normal,roughness --out leather.plan.json
+& $Pbr plan ambientcg:Leather031 --maps "base_color,normal,roughness" --out leather.plan.json
 & $Pbr fetch --plan leather.plan.json --max-mib 64 --lock leather.lock.json
 & $Pbr verify --lock leather.lock.json --offline
 & $Pbr stage --lock leather.lock.json --target blender --out Leather --offline
@@ -61,7 +61,7 @@ Compare leather and matte fabric under the same light. For gloves, keep the pain
 
 ```powershell
 Invoke-Pbr info ambientcg:Leather031
-Invoke-Pbr plan ambientcg:Leather031 --resolution 1k --format png --normal gl --maps normal,roughness --out "$Run\gloves.plan.json"
+Invoke-Pbr plan ambientcg:Leather031 --resolution 1k --format png --normal gl --maps "normal,roughness" --out "$Run\gloves.plan.json"
 $trial = Invoke-Pbr fetch --plan "$Run\gloves.plan.json" --max-mib 64
 Invoke-Pbr stage --snapshot $trial.snapshot --target blender --out "$Run\Trial" --offline
 ```
