@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document",
+    "asset_key",
+    "resolution",
+    "requested",
+    "card",
+    "variant_id",
+    "bytes_total",
+    "bytes_cached",
+    "bytes_in_library",
+    "bytes_to_download",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "document": {
+      "const": "plan"
+    },
+    "asset_key": {
+      "type": "string",
+      "pattern": "^(ambientcg|polyhaven):[a-zA-Z0-9_-]+$"
+    },
+    "resolution": {
+      "type": "string"
+    },
+    "requested": {
+      "type": "object",
+      "required": [
+        "resolution",
+        "format",
+        "normal",
+        "maps",
+        "optional",
+        "allow_fallback",
+        "choose",
+        "max_mib"
+      ],
+      "properties": {
+        "resolution": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "normal": {
+          "type": "string"
+        },
+        "maps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "optional": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allow_fallback": {
+          "type": "boolean"
+        },
+        "choose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_mib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "card": {
+      "type": "object"
+    },
+    "variant_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "bytes_total": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "bytes_cached": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "bytes_in_library": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "bytes_to_download": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "selected",
+          "format",
+          "size",
+          "resolution",
+          "semantic"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "format": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "semantic": {
+            "type": "string"
+          }
+        }
+      },
+      "minItems": 1
+    }
+  }
+}

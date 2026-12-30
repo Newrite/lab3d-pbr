@@ -1,0 +1,5 @@
+[
+  {"request_id":"trial","asset_key":"polyhaven:brown_planks_03","maps":["normal","roughness"]},
+  {"request_id":"selected","asset_key":"polyhaven:brown_planks_03","maps":["normal","roughness"],"lock":"wood.lock.json"},
+  {"request_id":"light","asset_key":"polyhaven:studio_small_03","kind":"hdri","format":"exr","resolution":"1k"}
+]

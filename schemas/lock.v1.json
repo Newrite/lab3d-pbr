@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document",
+    "asset_key",
+    "resolution",
+    "coverage",
+    "snapshot",
+    "maps",
+    "requested"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "document": {
+      "const": "lock"
+    },
+    "asset_key": {
+      "type": "string",
+      "pattern": "^(ambientcg|polyhaven):[a-zA-Z0-9_-]+$"
+    },
+    "resolution": {
+      "type": "string"
+    },
+    "coverage": {
+      "type": "object"
+    },
+    "snapshot": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "maps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "role",
+          "path",
+          "width",
+          "height",
+          "sha256",
+          "bytes",
+          "format",
+          "normal_y",
+          "color_space",
+          "variant",
+          "bit_depth",
+          "sample_type",
+          "channels"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^maps/[a-z_]+\\.(jpg|png|exr|hdr)$"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "format": {
+            "type": "string"
+          },
+          "normal_y": {
+            "enum": [
+              null,
+              "gl",
+              "dx"
+            ]
+          },
+          "color_space": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "bit_depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sample_type": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "string"
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "requested": {
+      "type": "object",
+      "required": [
+        "resolution",
+        "format",
+        "normal",
+        "maps",
+        "optional",
+        "allow_fallback",
+        "choose",
+        "max_mib"
+      ],
+      "properties": {
+        "resolution": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "normal": {
+          "type": "string"
+        },
+        "maps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "optional": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allow_fallback": {
+          "type": "boolean"
+        },
+        "choose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_mib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

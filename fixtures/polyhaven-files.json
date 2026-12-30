@@ -1,0 +1,38 @@
+{
+  "nor_dx": {
+    "1k": {
+      "png": {
+        "size": 1642307,
+        "md5": "9ebd663b4f74390a163570740d6de4c7",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_03/brown_planks_03_nor_dx_1k.png"
+      }
+    }
+  },
+  "nor_gl": {
+    "1k": {
+      "png": {
+        "size": 1642309,
+        "md5": "ffb014e92b15cc8292e2f31cc12a443e",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_03/brown_planks_03_nor_gl_1k.png"
+      }
+    }
+  },
+  "arm": {
+    "1k": {
+      "png": {
+        "size": 1233375,
+        "md5": "a8180df240751cc000357bb5f67b961d",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_03/brown_planks_03_arm_1k.png"
+      }
+    }
+  },
+  "Rough": {
+    "1k": {
+      "png": {
+        "size": 1828448,
+        "md5": "ab9beeb4f928c53040396035b4a1e79a",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_03/brown_planks_03_rough_1k.png"
+      }
+    }
+  }
+}

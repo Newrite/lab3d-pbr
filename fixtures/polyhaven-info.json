@@ -1,0 +1,27 @@
+{
+  "type": 1,
+  "tags": [
+    "planks",
+    "untreated",
+    "boat",
+    "costal",
+    "dry",
+    "old",
+    "withered"
+  ],
+  "name": "Brown Planks 03",
+  "categories": [
+    "wood",
+    "man made",
+    "indoor",
+    "outdoor",
+    "clean",
+    "wall"
+  ],
+  "dimensions": [
+    1000,
+    1000
+  ],
+  "files_hash": "dc9ddbd1646f29747e9571f5bf7abd7a28975a80",
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/brown_planks_03.png?width=256&height=256&format=webp&v=381b1765"
+}

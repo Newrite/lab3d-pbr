@@ -1,0 +1,12 @@
+schema_version = 1
+[cache]
+directory = 'Textures\.pbr-cache'
+max_size_gib = 20
+trim_to_percent = 80
+min_free_gib = 10
+metadata_ttl_hours = 24
+preview_idle_days = 30
+candidate_idle_days = 7
+partial_idle_hours = 48
+keep_archives = false
+auto_prune = true

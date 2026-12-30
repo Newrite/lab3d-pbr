@@ -1,0 +1,46 @@
+{
+  "assets": [
+    {
+      "id": "Leather031",
+      "title": "Leather 031",
+      "type": "material",
+      "url": "https://ambientcg.com/a/Leather031",
+      "tags": [
+        "31",
+        "black",
+        "leather"
+      ],
+      "prettyTags": [
+        "black"
+      ],
+      "dimensions": {
+        "width": 45,
+        "height": 45,
+        "depth": 0
+      },
+      "thumbnails": {
+        "256-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-PNG/Leather031.png"
+      },
+      "maps": [
+        "color",
+        "displacement",
+        "normal",
+        "roughness"
+      ],
+      "downloads": [
+        {
+          "attributes": "1K-JPG",
+          "extension": "zip",
+          "url": "https://ambientcg.com/get?file=Leather031_1K-JPG.zip",
+          "size": 6841261
+        },
+        {
+          "attributes": "1K-PNG",
+          "extension": "zip",
+          "url": "https://ambientcg.com/get?file=Leather031_1K-PNG.zip",
+          "size": 15734906
+        }
+      ]
+    }
+  ]
+}
