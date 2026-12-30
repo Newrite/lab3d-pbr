@@ -2,6 +2,10 @@
 
 Search Poly Haven and ambientCG, compare contact sheets, download selected PBR maps and pin exact file hashes for offline reuse. The Rust CLI prepares independent copies for Blender, TextureCraft and MaterialCraft. It also supports Poly Haven HDRIs and JSON batch requests.
 
+## Windows download
+
+Download the Windows x64 ZIP from [Releases](https://github.com/Newrite/lab3d-pbr/releases/latest), extract it to a writable folder and run `.\Tools\bin\pbr.exe --help` in PowerShell. This is a CLI. The portable build links the C runtime statically. See [portable usage](PORTABLE.md). To package it yourself run `pwsh -NoProfile -File .\portable.ps1`.
+
 ## Standalone quick start
 
 Use Windows x64, PowerShell 7, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK. Run these commands in the cloned repository. The CLI itself needs no Python, Blender or Craft installation.
