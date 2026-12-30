@@ -13,7 +13,9 @@ use std::{
 mod batch;
 mod cache;
 mod catalog;
+mod files;
 mod maps;
+mod native;
 mod net;
 mod stage;
 mod store;
@@ -25,6 +27,11 @@ use maps::*;
 use store::*;
 const VER: &str = env!("CARGO_PKG_VERSION");
 const M: u64 = 1048576;
+fn file_sha(p: &Path) -> Result<String> {
+    let mut digest = Sha256::new();
+    std::io::copy(&mut File::open(p)?, &mut digest)?;
+    Ok(format!("{:x}", digest.finalize()))
+}
 fn sha(b: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(b))
 }
@@ -84,7 +91,7 @@ fn key(k: &str) -> Result<(&str, &str)> {
 #[derive(Parser)]
 #[command(
     version,
-    about = "Search and pin CC0 textures. Example: pbr search leather --sheet leather.png"
+    about = "Search and pin public CC0 assets. Example: pbr search leather --sheet leather.png"
 )]
 struct Cli {
     #[arg(long, global = true, env = "LAB3D_ROOT")]
@@ -109,14 +116,14 @@ enum Cmd {
         #[arg(long)]
         online: bool,
     },
-    /// Search materials. Example: search "black leather" --sheet picks.png
+    /// Search assets. Use * to browse, --kind all for all types. Example: search "black leather" --sheet picks.png
     Search {
         query: String,
         #[arg(long,default_value="local,ambientcg,polyhaven",value_delimiter=',',value_parser=["local","ambientcg","polyhaven"])]
         source: Vec<String>,
         #[arg(long)]
         saved_only: bool,
-        #[arg(long,default_value="material",value_parser=["material","hdri"])]
+        #[arg(long,default_value="material",value_parser=["material","hdri","model","3d-model","decal","atlas","substance","plain-image","brush","terrain","hdri-element","all"])]
         kind: String,
         #[arg(long, default_value_t = 16)]
         limit: usize,
@@ -125,7 +132,7 @@ enum Cmd {
         #[arg(long)]
         sheet: Option<P>,
     },
-    /// List available maps. Example: info ambientcg:Leather031
+    /// List maps and native downloads with file IDs. Example: info ambientcg:Leather031
     Info {
         key: String,
         #[arg(long)]
@@ -185,12 +192,15 @@ enum Cmd {
         lock: Option<P>,
         #[arg(long)]
         snapshot: Option<String>,
-        #[arg(long,value_parser=["blender","raw","texturecraft","materialcraft"])]
+        #[arg(long,value_parser=["blender","raw","source","texturecraft","materialcraft"])]
         target: String,
         #[arg(long)]
         out: P,
         #[arg(long,value_parser=["gl","dx"])]
         convert_normal: Option<String>,
+        /// Extract verified ZIP members in a separate tree with --target source.
+        #[arg(long)]
+        unpack: bool,
     },
     /// Update metadata or rebuild local index.
     Catalog {
@@ -224,11 +234,12 @@ enum Cmd {
 #[derive(Args, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Select {
-    #[arg(long,default_value="material",value_parser=["material","hdri"])]
+    #[arg(long,default_value="auto",value_parser=["auto","material","hdri","model","3d-model","decal","atlas","substance","plain-image","brush","terrain","hdri-element"])]
     kind: String,
     #[arg(long, default_value = "1k")]
     resolution: String,
-    #[arg(long,default_value="auto",value_parser=["auto","png","jpg","exr","hdr"])]
+    /// Map format or original extension, e.g. gltf, blend, sbsar or zip.
+    #[arg(long, default_value = "auto")]
     format: String,
     #[arg(long,default_value="gl",value_parser=["gl","dx","native"])]
     normal: String,
@@ -242,6 +253,18 @@ struct Select {
     max_mib: Option<u64>,
     #[arg(long)]
     choose: Vec<String>,
+    /// Original provider file ID or exact filename from info. Repeat to combine.
+    #[arg(long = "file", conflicts_with = "all_files")]
+    #[serde(alias = "files", skip_serializing_if = "Vec::is_empty")]
+    file: Vec<String>,
+    /// Keep all published downloads of this asset, including all resolutions.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    all_files: bool,
+    /// Omit external companion files for native selections.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    no_dependencies: bool,
 }
 impl App {
     fn execute(&mut self, c: Cmd) -> Result<V> {
@@ -324,7 +347,15 @@ impl App {
                 target,
                 out,
                 convert_normal,
-            } => self.stage(lock, snapshot, &target, &out, convert_normal.as_deref()),
+                unpack,
+            } => self.stage(
+                lock,
+                snapshot,
+                &target,
+                &out,
+                convert_normal.as_deref(),
+                unpack,
+            ),
         }
     }
 }
@@ -439,11 +470,20 @@ pub fn run() -> i32 {
                 println!(
                     "{}  {}  {}",
                     s(&i["asset_key"]),
-                    s(&i["title"]),
+                    format_args!("[{}] {}", s(&i["kind"]), s(&i["title"])),
                     s(&i["provider"])
                 )
             }
         } else if n < 2 {
+            for f in list(&data["downloads"]) {
+                println!(
+                    "{}  {}  {} bytes  {}",
+                    s(&f["file_id"]),
+                    s(&f["resolution"]),
+                    f["size"],
+                    s(&f["name"])
+                );
+            }
             for (k, v) in data.as_object().into_iter().flatten() {
                 if !v.is_object() && !v.is_array() {
                     println!("{k}  {v}")

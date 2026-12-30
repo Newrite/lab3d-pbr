@@ -23,14 +23,15 @@
       "const": 1
     },
     "document": {
-      "enum": ["material","hdri"]
+      "const": "material"
     },
     "asset_key": {
       "type": "string",
       "pattern": "^(ambientcg|polyhaven):[a-zA-Z0-9_-]+$"
     },
     "resolution": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^(original|mixed|[0-9]+k)$"
     },
     "coverage": {
       "type": "object"
@@ -46,25 +47,17 @@
         "required": [
           "role",
           "path",
-          "width",
-          "height",
           "sha256",
           "bytes",
           "format",
-          "normal_y",
-          "color_space",
-          "variant",
-          "bit_depth",
-          "sample_type",
-          "channels"
+          "variant"
         ],
         "properties": {
           "role": {
             "type": "string"
           },
           "path": {
-            "type": "string",
-            "pattern": "^maps/[a-z_]+\\.(jpg|png|exr|hdr)$"
+            "type": "string"
           },
           "width": {
             "type": "integer",
@@ -107,6 +100,78 @@
           },
           "channels": {
             "type": "string"
+          },
+          "file_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "relative_path": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^\\\\:*?\"<>|\\u0000-\\u001f]+$"
+          },
+          "original_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "semantic": {
+            "type": "string"
+          },
+          "transfer_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "provider_md5": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "role": {
+              "pattern": "^file_"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "file_id",
+            "relative_path",
+            "original_name",
+            "semantic",
+            "transfer_size",
+            "provider_md5"
+          ],
+          "properties": {
+            "role": {
+              "pattern": "^file_[a-f0-9]{64}$"
+            },
+            "path": {
+              "pattern": "^maps/file_[a-f0-9]{64}\\.[a-z0-9]+$"
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "width",
+            "height",
+            "normal_y",
+            "color_space",
+            "bit_depth",
+            "sample_type",
+            "channels"
+          ],
+          "properties": {
+            "role": {
+              "pattern": "^[a-z_]+$"
+            },
+            "path": {
+              "pattern": "^maps/[a-z_]+\\.(jpg|png|exr|hdr)$"
+            }
           }
         }
       },
@@ -116,7 +181,18 @@
       "type": "string"
     },
     "kind": {
-      "enum": ["material","hdri"]
+      "enum": [
+        "material",
+        "hdri",
+        "model",
+        "decal",
+        "atlas",
+        "substance",
+        "plain-image",
+        "brush",
+        "terrain",
+        "hdri-element"
+      ]
     },
     "source": {
       "type": "string"

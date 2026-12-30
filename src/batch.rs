@@ -11,6 +11,9 @@ impl Default for Select {
             allow_fallback: false,
             max_mib: None,
             choose: vec![],
+            file: vec![],
+            all_files: false,
+            no_dependencies: false,
         }
     }
 }
@@ -44,8 +47,11 @@ impl App {
             self.bytes = 0;
             self.batch_remaining = Some(limit - total);
             let result = (|| -> Result<V> {
-                let req: Request =
+                let mut req: Request =
                     serde_json::from_value(row.clone()).context("BAD_ARGUMENT invalid request")?;
+                if row.get("kind").is_none() {
+                    req.select.kind = "auto".into();
+                }
                 let plan = self.plan(&req.asset_key, &req.select, false)?;
                 let saved = req.save || req.lock.is_some();
                 let data = self.fetch(plan, saved, req.lock.as_deref(), None, None)?;

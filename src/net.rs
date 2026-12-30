@@ -242,6 +242,13 @@ impl App {
             let mut request = self
                 .client
                 .get(target.clone())
+                .timeout(Duration::from_secs(
+                    if transfer.resource == Resource::File {
+                        3600
+                    } else {
+                        120
+                    },
+                ))
                 .header(header::ACCEPT_ENCODING, "identity");
             if let Some(old) = transfer.previous {
                 if let Some(etag) = &old.etag {

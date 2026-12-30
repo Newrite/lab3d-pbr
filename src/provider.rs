@@ -1,20 +1,50 @@
 use super::*;
+pub(super) const KINDS: [&str; 10] = [
+    "material",
+    "hdri",
+    "model",
+    "decal",
+    "atlas",
+    "substance",
+    "brush",
+    "plain-image",
+    "terrain",
+    "hdri-element",
+];
 pub(super) const AC: &str = "https://ambientcg.com/api/v3/assets";
 pub(super) const PH: &str = "https://api.polyhaven.com";
 pub(super) fn card(source: &str, id: &str, r: &V) -> Result<V> {
     let k = format!("{source}:{id}");
     key(&k)?;
     let ph = source == "polyhaven";
+    let kind = if ph {
+        match r["type"].as_u64() {
+            Some(0) => "hdri",
+            Some(2) => "model",
+            _ => "material",
+        }
+    } else {
+        match s(&r["type"]) {
+            "3d-model" => "model",
+            "" => "material",
+            x => x,
+        }
+    };
+    ensure!(KINDS.contains(&kind), "NO_VARIANT unknown asset type");
     let d = &r["dimensions"];
     let (width, height, unit, scale) = if ph {
         (&d[0], &d[1], "mm", 1000.)
     } else {
         (&d["width"], &d["height"], "cm", 100.)
     };
-    let meters = |v: &V| v.as_f64().filter(|x| *x > 0.).map(|x| x / scale);
+    let meters = |v: &V| {
+        v.as_f64()
+            .filter(|x| *x > 0. && matches!(kind, "material" | "decal" | "atlas"))
+            .map(|x| x / scale)
+    };
     let title = s(&r[if ph { "name" } else { "title" }]);
     Ok(
-        json!({"asset_key":k,"kind":if ph&&r["type"]==0{"hdri"}else{"material"},"source":source,"provider":if ph{"Poly Haven"}else{"ambientCG"},"title":if title.is_empty(){id}else{title},"tags":r["tags"],"categories":r["categories"],"author":r["authors"],"page_url":if ph{format!("https://polyhaven.com/a/{id}")}else{s(&r["url"]).to_owned()},"license":"CC0-1.0","license_url":if ph{"https://polyhaven.com/license"}else{"https://docs.ambientcg.com/license/"},"coverage":{"original":d,"unit":if d.is_null(){None}else{Some(unit)},"confidence":if d.is_null(){"unknown"}else if ph{"declared"}else{"inferred"},"width_m":meters(width),"height_m":meters(height)},"thumbnail_url":if ph{&r["thumbnail_url"]}else{&r["thumbnails"]["256-PNG"]},"preview_url":if ph{&r["thumbnail_url"]}else{&r["thumbnails"]["1024-PNG"]},"files_hash":r["files_hash"]}),
+        json!({"asset_key":k,"kind":kind,"source":source,"provider":if ph{"Poly Haven"}else{"ambientCG"},"title":if title.is_empty(){id}else{title},"tags":r["tags"],"categories":r["categories"],"author":r["authors"],"page_url":if ph{format!("https://polyhaven.com/a/{id}")}else{s(&r["url"]).to_owned()},"license":"CC0-1.0","license_url":if ph{"https://polyhaven.com/license"}else{"https://docs.ambientcg.com/license/"},"coverage":{"original":d,"unit":if d.is_null(){None}else{Some(unit)},"confidence":if d.is_null(){"unknown"}else if ph{"declared"}else{"inferred"},"width_m":meters(width),"height_m":meters(height)},"thumbnail_url":if ph{&r["thumbnail_url"]}else{&r["thumbnails"]["256-PNG"]},"preview_url":if ph{&r["thumbnail_url"]}else{&r["thumbnails"]["1024-PNG"]},"files_hash":r["files_hash"]}),
     )
 }
 fn rank(res: &str) -> u32 {
@@ -55,6 +85,33 @@ fn choose(info: &V, sel: &Select) -> Result<V> {
     ensure!(
         sel.kind != "hdri" || (sel.maps.is_empty() && sel.optional.is_empty()),
         "BAD_ARGUMENT HDRI has no material selectors"
+    );
+    let mut c = info.clone();
+    for k in [
+        "variants",
+        "downloads",
+        "thumbnail_url",
+        "preview_url",
+        "saved",
+        "cached",
+        "versions",
+        "stale",
+    ] {
+        c.as_object_mut().context("PROTOCOL")?.remove(k);
+    }
+    if !sel.file.is_empty()
+        || sel.all_files
+        || !matches!(sel.format.as_str(), "auto" | "jpg" | "png" | "exr" | "hdr")
+        || (sel.maps.is_empty()
+            && sel.optional.is_empty()
+            && (!matches!(sel.kind.as_str(), "material" | "hdri")
+                || list(&info["variants"]).is_empty()))
+    {
+        return native::plan(info, sel, c);
+    }
+    ensure!(
+        !sel.no_dependencies,
+        "BAD_ARGUMENT --no-dependencies requires original files"
     );
     let requested = sel.resolution.to_ascii_lowercase();
     let max = rank(&requested);
@@ -143,17 +200,6 @@ fn choose(info: &V, sel: &Select) -> Result<V> {
             warnings.push("JPEG is lossy")
         }
         let zip = files[0]["semantic"] == "zip";
-        let mut c = info.clone();
-        for k in [
-            "variants",
-            "thumbnail_url",
-            "preview_url",
-            "saved",
-            "cached",
-            "versions",
-        ] {
-            c.as_object_mut().context("PROTOCOL")?.remove(k);
-        }
         let mut p = json!({"schema_version":1,"document":"plan","asset_key":info["asset_key"],"card":c,"requested":sel,"resolution":res,"files":files,"missing_optional":missing,"warnings":warnings,"confidence":if zip{"verify archive members after download"}else{"declared"},"unpack_estimate":if zip{Some((n as u64*1024).saturating_pow(2).saturating_mul(48))}else{None}});
         p["variant_id"] = json!(identity(&p));
         return Ok(p);
@@ -187,17 +233,19 @@ impl App {
                 files.push(f)
             }
         };
+        let inventory;
         let mut c = if source == "ambientcg" {
             let v=self.meta(&format!("{AC}?id={id}&include=title,type,url,tags,dimensions,thumbnails,maps,downloads,previews"),refresh)?;
             let a = v["assets"]
                 .as_array()
                 .context("PROTOCOL assets")?
                 .iter()
-                .find(|a| a["id"] == id && a["type"] == "material")
-                .context("NO_VARIANT public material")?;
+                .find(|a| a["id"] == id)
+                .context("NO_VARIANT public asset")?;
+            inventory = files::inventory(source, a)?;
             let roles: Vec<_> = list(&a["maps"]).iter().filter_map(|m| role(s(m))).collect();
             for d in list(&a["downloads"]) {
-                if d["extension"] != "zip" || d["restricted"] == true {
+                if d["extension"] != "zip" || !inventory.1.values().any(|url| url == s(&d["url"])) {
                     continue;
                 }
                 let attr = s(&d["attributes"]).to_lowercase();
@@ -215,15 +263,18 @@ impl App {
             let api = PH;
             let data = self.meta(&format!("{api}/info/{id}"), refresh)?;
             ensure!(
-                data["type"] == 1 || data["type"] == 0,
-                "NO_VARIANT expected texture or HDRI"
+                matches!(data["type"].as_u64(), Some(0..=2)),
+                "NO_VARIANT unsupported asset type"
             );
             let raw = self.meta(&format!("{api}/files/{id}"), refresh)?;
+            inventory = files::inventory(source, &raw)?;
             for (token, variants) in fields(&raw) {
                 if let Some(r) = role(token) {
                     for (res, fmts) in fields(variants) {
                         for (fmt, d) in fields(fmts) {
-                            if matches!(fmt.as_str(), "png" | "jpg" | "exr" | "hdr") {
+                            if matches!(fmt.as_str(), "png" | "jpg" | "exr" | "hdr")
+                                && inventory.1.values().any(|url| url == s(&d["url"]))
+                            {
                                 add(variant(token, res, fmt, d, vec![r]), d)
                             }
                         }
@@ -233,9 +284,11 @@ impl App {
             card(source, id, &data)?
         };
         ensure!(
-            !files.is_empty(),
+            !files.is_empty() || !inventory.0.is_empty(),
             "NO_VARIANT no supported public downloads for {k}"
         );
+        c["downloads"] = json!(inventory.0);
+        urls.extend(inventory.1);
         c["variants"] = json!(files);
         Ok((c, urls))
     }
@@ -253,11 +306,15 @@ impl App {
                 for (_, m) in self.local() {
                     if m["asset_key"] == k && m["files_hash"] == v["files_hash"] {
                         for f in list(&m["plan"]["files"]) {
-                            variants.insert(s(&f["name"]).to_owned(), f.clone());
+                            variants.insert(native::key_for(f).to_owned(), f.clone());
                         }
                     }
                 }
-                c["variants"] = json!(variants.into_values().collect::<Vec<_>>());
+                let (downloads, typed): (Vec<_>, Vec<_>) = variants
+                    .into_values()
+                    .partition(|f| f["file_id"].is_string());
+                c["downloads"] = json!(downloads);
+                c["variants"] = json!(typed);
                 c["stale"] = json!(true);
                 Ok(c)
             }
@@ -266,7 +323,13 @@ impl App {
     }
     pub fn plan(&mut self, k: &str, sel: &Select, refresh: bool) -> Result<V> {
         let info = self.info(k, refresh)?;
-        self.cost(choose(&info, sel)?)
+        let mut sel = sel.clone();
+        match sel.kind.as_str() {
+            "auto" => sel.kind = s(&info["kind"]).to_owned(),
+            "3d-model" => sel.kind = "model".into(),
+            _ => {}
+        }
+        self.cost(choose(&info, &sel)?)
     }
     pub fn resolved_urls(&mut self, p: &V, refresh: bool) -> Result<Tree<String, String>> {
         let (i, u) = self.details(s(&p["asset_key"]), refresh)?;

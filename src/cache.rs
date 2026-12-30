@@ -185,7 +185,7 @@ impl App {
     pub fn doctor(&mut self, online: bool) -> Result<V> {
         let mut v = self.config.clone();
         v["version"] = json!(VER);
-        v["features"] = json!({"sources":["local","Poly Haven","ambientCG"],"formats":["png","jpg","exr","hdr"],"kind":["material","hdri"],"hdri_provider":"Poly Haven","batch":true,"targets":["raw","texturecraft","materialcraft","blender"]});
+        v["features"] = json!({"sources":["local","Poly Haven","ambientCG"],"formats":["png","jpg","exr","hdr"],"kind":KINDS,"hdri_provider":["Poly Haven","ambientCG"],"native_files":true,"zip_unpack":true,"batch":true,"targets":["source","raw","texturecraft","materialcraft","blender"]});
         for (k, p) in [
             ("library", &self.lib),
             ("cache", &self.cache),

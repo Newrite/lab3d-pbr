@@ -1,6 +1,6 @@
 # Lab3D PBR
 
-Search Poly Haven and ambientCG, compare contact sheets, download selected PBR maps and pin exact file hashes for offline reuse. The Rust CLI prepares independent copies for Blender, TextureCraft and MaterialCraft. It also supports Poly Haven HDRIs and JSON batch requests.
+Search Poly Haven and ambientCG, compare contact sheets, download original assets or selected PBR maps and pin exact file hashes for offline reuse. Lab3D PBR 1.1 prepares independent working copies for Blender, TextureCraft and MaterialCraft. It also handles model dependencies, optional ZIP extraction and JSON batch requests.
 
 ## Windows download
 
@@ -24,6 +24,57 @@ $env:LAB3D_ROOT = Join-Path $HOME 'Lab3D'
 ```
 
 Set `LAB3D_ROOT` again in a new shell or pass `--root`. Use `fetch` without `--lock` or `--save` for temporary trials. Keep the lock in your project and archive a raw stage to preserve the original bytes. The sample ID is a fixed example. Choose a key from the sheet JSON for your own material.
+
+## Browse the full catalogs
+
+The default search covers materials. Use the quoted wildcard to browse without keywords. Pass a kind to narrow the results or use `--kind all` for a mixed page. `--source local --offline` searches saved sets and trials. Add `--saved-only` for the permanent library.
+
+| Provider | Search kinds |
+|---|---|
+| [Poly Haven](https://polyhaven.com/llms.txt) | `material`, `hdri`, `model` |
+| [ambientCG](https://docs.ambientcg.com/api/v3/assets/) | `material`, `hdri`, `model` (also `3d-model`), `decal`, `atlas`, `brush`, `plain-image`, `substance`, `terrain`, `hdri-element` |
+
+```powershell
+& $Pbr search '*' --kind all --limit 12 --sheet browse.png
+& $Pbr search 'ornament' --kind all --source ambientcg --json
+& $Pbr search '*' --kind brush --source ambientcg --limit 8
+& $Pbr search 'chair' --kind model --source polyhaven --sheet chairs.png
+& $Pbr search '*' --kind all --source local --offline --json
+```
+
+Use the `asset_key` from a result or its sheet JSON. `info` shows all public downloads for that asset. In JSON, `data.downloads` lists the original filename, file ID, resolution, format, size, relative path and companion IDs. `data.variants` describes the options for extracting individual maps when available.
+
+## Select original files
+
+`plan` and `fetch` infer the asset kind. Materials default to PBR map selection. Poly Haven HDRIs default to an environment image. Other kinds default to a provider file or package. Select a specific file with `--file` and its ID or exact filename. Use the ID for ambiguous names. Repeat `--file` to combine selections. Use `--all-files` to include every public download of a single asset, including all resolutions. Review `bytes_to_download` before fetching large collections.
+
+```powershell
+& $Pbr info ambientcg:GraffitiSet001 --json
+& $Pbr plan ambientcg:GraffitiSet001 --file GraffitiSet001_1K-JPG.zip --out graffiti.plan.json
+& $Pbr fetch --plan graffiti.plan.json --max-mib 16 --lock graffiti.lock.json
+& $Pbr stage --lock graffiti.lock.json --target source --out Graffiti --unpack --offline
+& $Pbr plan ambientcg:ChristmasTreeOrnamentSubstance008 --format sbsar
+& $Pbr plan ambientcg:Terrain005 --resolution 2k --format exr
+& $Pbr plan polyhaven:CheeseBox_01 --all-files --json
+```
+
+`--target source` restores the original names under `files/`. With `--unpack`, each ZIP remains there and its extracted files go under `unpacked/<role>/`. Read `stage.json` for the paths and hashes of the extracted members. Extraction checks CRC, names, collisions, file types and size limits. Use `--target raw` for a portable backup with the manifest and lock. The CLI treats native formats as data and leaves execution to the calling application.
+
+## Models and dependencies
+
+The model plan includes the companion files listed by the provider. Some Poly Haven MaterialX documents reference EXR roughness while their API lists JPEG. When a matching EXR is available, the inventory adds it to `dependencies` and identifies it in `supplemental_dependencies`. Both originals are preserved. The example restores a glTF document, its binary buffer and textures in their original relative locations. Choose a single model variant for a ready-to-open directory. A multi-variant selection may place duplicate paths under `alternatives/`. Use `--no-dependencies` when you only need the selected file. This can leave external references unresolved.
+
+```powershell
+& $Pbr info polyhaven:CheeseBox_01
+& $Pbr plan polyhaven:CheeseBox_01 --resolution 1k --format gltf --out model.plan.json
+& $Pbr fetch --plan model.plan.json --max-mib 16 --lock model.lock.json
+& $Pbr verify --lock model.lock.json --offline
+& $Pbr stage --lock model.lock.json --target source --out Model --offline
+& $Pbr stage --lock model.lock.json --target raw --out Backup --offline
+& $Pbr restore --lock model.lock.json --from Backup --root 'New workspace' --offline
+```
+
+For native files, `--target blender` also preserves the source tree. Use the Craft targets for normalized PBR maps. For a batch request, use `"file": ["CheeseBox_01_1k.gltf"]` or `"all_files": true` on the individual item. A shared `--max-mib` limits the total file transfers.
 
 ## Lab3D installation
 
@@ -115,9 +166,9 @@ The [response](schemas/response.v1.json), [plan](schemas/plan.v1.json), [manifes
 
 Batch requests use unique string IDs, arrays of roles and one shared file budget. The [example](requests.json) pins wood in the caller's directory. HDRI supports Poly Haven HDR and EXR, raw transfer and Blender world environment bindings. The equirectangular projection is inferred. Check EXR color management before use. Material normal conversion requires RGB or RGBA PNG at 8 or 16 bits. Use `--convert-normal gl` explicitly for DX maps in Blender. For ambiguous ZIP normals use `--choose normal=Leather031_1K-PNG_NormalGL.png`. For physical coverage, Poly Haven reports millimeters. The ambientCG centimeter interpretation is inferred. Confirm physical scale against the reference.
 
-The file budget excludes metadata and search previews. Interrupted downloads restart within the remaining budget. A ZIP variant without a provider checksum can only be distinguished before download by its declared metadata. Locks verify the actual SHA-256 of every map. Preserve a raw stage for long-term retrieval. The client limits images to 16,384 pixels per edge and 64 Mi pixels overall, ZIPs to 256 entries and 3 GiB expanded, and individual inputs to 512 MiB. Search returns up to 100 entries per page. Use `--offset` for another page. The default configuration is _Tools/pbr.toml_.
+The file budget excludes metadata and search previews. Interrupted downloads restart within the remaining budget. A ZIP variant without a provider checksum can only be distinguished before download by its declared metadata. Locks verify the actual SHA-256 of every selected file. Preserve a raw stage for long-term retrieval. Image decoding allows up to 16,384 pixels per edge and 64 Mi pixels overall. ZIP extraction allows up to 256 entries per archive and 3 GiB expanded. Individual decoded images and extracted members are limited to 512 MiB. Large originals can be stored intact with `--file`, subject to the transfer budget and available space. Search returns up to 100 entries per page. Use `--offset` for another page. The default configuration is _Tools/pbr.toml_.
 
-See [API samples](fixtures/README.md), [live example](live.ps1), [automated acceptance](acceptance.ps1) and [extension checks](extensions.ps1). Only the integration checks require external programs.
+See [API samples](fixtures/README.md), [live example](live.ps1), [automated acceptance](acceptance.ps1), [catalog coverage](coverage.ps1) and [extension checks](extensions.ps1). Only the integration checks require external programs.
 
 ## Component licenses
 

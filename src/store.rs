@@ -12,7 +12,7 @@ pub(super) fn check_doc(v: &V, t: &str) -> Result<()> {
         ensure!(
             v["card"]["license"] == "CC0-1.0"
                 && v["card"]["kind"] == sel.kind
-                && required(&sel)
+                && native::required_for(v, &sel)
                     .iter()
                     .all(|r| list(&v["files"])
                         .iter()
@@ -25,7 +25,22 @@ pub(super) fn check_doc(v: &V, t: &str) -> Result<()> {
                 && !list(&v["files"]).is_empty(),
             "PLAN_CHANGED invalid selection"
         );
+        let mut ids = Set::new();
         for f in list(&v["files"]) {
+            ensure!(
+                f["file_id"].is_string() == v["files"][0]["file_id"].is_string(),
+                "BAD_SCHEMA mixed file modes"
+            );
+            if f["file_id"].is_string() {
+                ensure!(
+                    safe(s(&f["name"]))
+                        && list(&f["selected"]).len() == 1
+                        && native::valid(f, s(&f["selected"][0]))
+                        && ids.insert(native::key_for(f)),
+                    "BAD_SCHEMA original"
+                );
+                continue;
+            }
             ensure!(
                 safe(s(&f["name"]))
                     && !list(&f["selected"]).is_empty()
@@ -42,6 +57,10 @@ pub(super) fn check_doc(v: &V, t: &str) -> Result<()> {
                 && !list(&v["maps"]).is_empty()
                 && list(&v["maps"]).iter().all(|m| {
                     let r = s(&m["role"]);
+                    if m["file_id"].is_string() {
+                        return native::valid(m, r)
+                            && m["path"] == format!("maps/{r}.{}", s(&m["format"]));
+                    }
                     role(r) == Some(r)
                         && safe(r)
                         && m["path"] == format!("maps/{r}.{}", s(&m["format"]))
@@ -81,7 +100,7 @@ pub(super) fn verify(p: &Path, v: &V, l: Option<&V>) -> Result<()> {
     let mut seen = Set::new();
     let selection: Select =
         serde_json::from_value(v["plan"]["requested"].clone()).context("BAD_SCHEMA")?;
-    for r in required(&selection) {
+    for r in native::required_for(&v["plan"], &selection) {
         ensure!(
             list(&v["maps"]).iter().any(|m| m["role"] == r),
             "INTEGRITY missing required {r}"
@@ -94,7 +113,8 @@ pub(super) fn verify(p: &Path, v: &V, l: Option<&V>) -> Result<()> {
             safe(r)
                 && seen.insert(r)
                 && path == format!("maps/{r}.{}", s(&m["format"]))
-                && matches!(s(&m["format"]), "jpg" | "png" | "exr" | "hdr"),
+                && (native::valid(m, r)
+                    || matches!(s(&m["format"]), "jpg" | "png" | "exr" | "hdr")),
             "INTEGRITY map path or role"
         );
         ensure!(
@@ -108,6 +128,13 @@ pub(super) fn verify(p: &Path, v: &V, l: Option<&V>) -> Result<()> {
             file.is_file() && file.canonicalize()?.starts_with(p.canonicalize()?),
             "INTEGRITY missing {r}"
         );
+        if m["file_id"].is_string() {
+            ensure!(
+                file_sha(&file)? == m["sha256"] && file.metadata()?.len() == m["bytes"],
+                "INTEGRITY {r} changed"
+            );
+            continue;
+        }
         let actual = inspect(&file, r, s(&m["normal_y"]), &v["coverage"])?;
         for (k, val) in actual.as_object().unwrap() {
             ensure!(m[k] == *val, "INTEGRITY {r} {k} mismatch")
@@ -117,7 +144,13 @@ pub(super) fn verify(p: &Path, v: &V, l: Option<&V>) -> Result<()> {
 }
 fn same(f: &V, m: &V, plan: &V) -> bool {
     let r = s(&m["role"]);
-    m["variant"] == f["name"]
+    m["file_id"] == f["file_id"]
+        && m["relative_path"] == f["relative_path"]
+        && (!m["file_id"].is_string()
+            || (m["format"] == f["format"]
+                && m["original_name"] == f["name"]
+                && m["semantic"] == f["semantic"]))
+        && m["variant"] == f["name"]
         && m["provider_md5"] == f["md5"]
         && m["transfer_size"] == f["size"]
         && list(&f["selected"]).iter().any(|x| x == r)
@@ -222,7 +255,7 @@ impl App {
                     let file = d.join(s(&m["path"]));
                     ensure!(
                         file.canonicalize()?.starts_with(d.canonicalize()?)
-                            && sha(fs::read(&file)?) == m["sha256"],
+                            && file_sha(&file)? == m["sha256"],
                         "INTEGRITY {r} {}",
                         d.display()
                     );
@@ -261,7 +294,7 @@ impl App {
         }
         let temp = d.starts_with(&self.cache);
         Ok(
-            json!({"asset_key":v["asset_key"],"snapshot":v["snapshot"],"maps":maps,"manifest_path":d.join("material.json"),"lock_path":lock.map(abs).transpose()?,"ephemeral":temp,"storage":if temp{"cache"}else{"library"},"downloaded_bytes":self.bytes,"cache_hit":self.bytes==0}),
+            json!({"asset_key":v["asset_key"],"snapshot":v["snapshot"],"kind":v["kind"],"maps":maps,"manifest_path":d.join("material.json"),"lock_path":lock.map(abs).transpose()?,"ephemeral":temp,"storage":if temp{"cache"}else{"library"},"downloaded_bytes":self.bytes,"cache_hit":self.bytes==0}),
         )
     }
     fn publish(&self, src: &Path, v: &V, save: bool, lock: Option<&Path>) -> Result<V> {
@@ -375,13 +408,14 @@ impl App {
                     .context("INTEGRITY missing variant")?
                     .clone();
                 f["selected"] = json!([]);
-                let file = files.entry(s(&f["name"]).to_owned()).or_insert(f);
+                let file = files.entry(native::key_for(&f).to_owned()).or_insert(f);
                 file["selected"]
                     .as_array_mut()
                     .context("BAD_SCHEMA")?
                     .push(json!(r));
             }
             p["files"] = json!(files.into_values().collect::<Vec<_>>());
+            p["resolution"] = l["resolution"].clone();
             p["requested"] = l["requested"].clone();
             p["variant_id"] = json!(identity(&p));
             return self.fetch(p, true, None, Some(0), Some(&l));
@@ -497,7 +531,9 @@ impl App {
             files.extend(roles.iter().map(|r| format!("maps/{r}")));
             owned(t, "partial", files.clone())?;
             let size = f["size"].as_u64();
-            let u = urls.get(name).context("PLAN_CHANGED missing file")?;
+            let u = urls
+                .get(native::key_for(f))
+                .context("PLAN_CHANGED missing file")?;
             if let Err(e) = self.download(u, &file, size, budget) {
                 let msg = format!("{e:#}");
                 if !["403", "401", "404", "410"].iter().any(|x| msg.contains(x)) {
@@ -505,7 +541,8 @@ impl App {
                 }
                 urls = self.resolved_urls(&p, true)?;
                 self.download(
-                    urls.get(name).context("PLAN_CHANGED missing file")?,
+                    urls.get(native::key_for(f))
+                        .context("PLAN_CHANGED missing file")?,
                     &file,
                     size,
                     budget,
@@ -518,6 +555,15 @@ impl App {
                     format!("{:x}", digest.finalize()) == md,
                     "INTEGRITY provider MD5 {name}"
                 )
+            }
+            if f["file_id"].is_string() {
+                let m = native::record(&file, f, &roles[0])?;
+                let rel = s(&m["path"]).to_owned();
+                fs::rename(&file, t.join(&rel))?;
+                files.push(rel);
+                maps.insert(roles[0].clone(), m);
+                owned(t, "partial", files.clone())?;
+                continue;
             }
             let zip = f["semantic"] == "zip";
             let members = if zip {
@@ -583,7 +629,7 @@ impl App {
             }
             owned(t, "partial", files.clone())?;
         }
-        for r in required(&sel) {
+        for r in native::required_for(&p, &sel) {
             ensure!(
                 maps.contains_key(&r),
                 "NO_VARIANT missing {r} in actual files"
@@ -598,8 +644,11 @@ impl App {
             .trim_end_matches('k')
             .parse::<u64>()
             .unwrap_or_default()
-            * 1024;
+            .saturating_mul(1024);
         for m in maps.values() {
+            if m["file_id"].is_string() {
+                continue;
+            }
             if m["width"] != width
                 || m["height"]
                     != if m["role"] == "hdri" {

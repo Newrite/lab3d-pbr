@@ -58,6 +58,25 @@ fn changed_source_preserves_pins_and_rejects_replacement() -> Result<()> {
     let old = a.plan("polyhaven:fixture", &param, true)?;
     let first = a.fetch(old.clone(), true, Some(&lock), None, None)?;
     let original = fs::read(&lock)?;
+    // Early 1.0 documents predate the kind selector.
+    let mut legacy = old.clone();
+    legacy["requested"].as_object_mut().unwrap().remove("kind");
+    check_doc(&legacy, "plan")?;
+    let native = Select {
+        kind: "auto".into(),
+        file: vec!["rough.png".into()],
+        ..Default::default()
+    };
+    let raw = a.plan("polyhaven:fixture", &native, false)?;
+    let saved = a.fetch(raw.clone(), false, None, None, None)?;
+    let (path, manifest) = a.lookup(s(&saved["snapshot"]), false)?;
+    verify(&path, &manifest, None)?;
+    a.offline = true;
+    let reused = a.fetch(raw, false, None, Some(0), None)?;
+    assert_eq!(saved["snapshot"], reused["snapshot"]);
+    fs::write(path.join(s(&manifest["maps"][0]["path"])), b"changed")?;
+    assert!(verify(&path, &manifest, None).is_err());
+    a.offline = false;
     version.store(2, Ordering::SeqCst);
     let mut b = App::test(&tmp.path().join("other"));
     b.test_api = Some(api);
@@ -97,5 +116,35 @@ fn physical_size_and_nonoverlapping_storage() -> Result<()> {
         &tmp.path().join("A"),
         &tmp.path().join("a/b")
     )?);
+    Ok(())
+}
+#[test]
+fn original_files_follow_shared_companions_once() -> Result<()> {
+    let bin = json!({"url":"https://dl.polyhaven.org/demo.bin","size":8});
+    let raw = json!({"gltf":{"1k":{"gltf":{"url":"https://dl.polyhaven.org/demo_1k.gltf","include":{"demo.bin":bin}}},"2k":{"gltf":{"url":"https://dl.polyhaven.org/demo_2k.gltf","include":{"demo.bin":bin}}}}});
+    let (downloads, _) = files::inventory("polyhaven", &raw)?;
+    let card = card("polyhaven", "demo", &json!({"type":2}))?;
+    let info = json!({"asset_key":"polyhaven:demo","downloads":downloads});
+    let mut sel = Select {
+        kind: "model".into(),
+        format: "gltf".into(),
+        ..Default::default()
+    };
+    let make = |sel: &Select| native::plan(&info, sel, card.clone());
+    let plan = make(&sel)?;
+    check_doc(&plan, "plan")?;
+    assert_eq!(list(&plan["files"]).len(), 2);
+    sel.no_dependencies = true;
+    assert_eq!(list(&make(&sel)?["files"]).len(), 1);
+    sel.no_dependencies = false;
+    sel.all_files = true;
+    let all = make(&sel)?;
+    assert_eq!(all["resolution"], "mixed");
+    assert_eq!(list(&all["files"]).len(), 3);
+    sel.all_files = false;
+    sel.file = vec!["demo_2k.gltf".into(), "demo_1k.gltf".into()];
+    assert_eq!(make(&sel)?["variant_id"], all["variant_id"]);
+    sel.file.push("unknown".into());
+    assert!(make(&sel).is_err());
     Ok(())
 }

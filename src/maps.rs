@@ -53,11 +53,11 @@ pub(super) fn role(token: &str) -> Option<&'static str> {
         }
         "roughness" | "rough" => "roughness",
         "metalness" | "metallic" | "metal" => "metallic",
-        "ao" | "ambientocclusion" | "ambient_occlusion" | "occlusion" => "ao",
+        "ao" | "ambientocclusion" | "ambient_occlusion" | "ambient-occlusion" | "occlusion" => "ao",
         "height" | "displacement" | "disp" => "height",
         "bump" => "bump",
         "opacity" => "opacity",
-        "emissive" | "emission" => "emissive",
+        "emissive" | "emission" | "emit" => "emissive",
         "hdri" => "hdri",
         "arm" => "arm",
         "orm" => "orm",
@@ -216,7 +216,7 @@ fn check_directory(path: &Path, archive: &ZipArchive<File>) -> Result<()> {
     Ok(())
 }
 
-fn checked_archive(path: &Path) -> Result<(ZipArchive<File>, u64)> {
+pub(super) fn checked_archive(path: &Path) -> Result<(ZipArchive<File>, u64)> {
     let mut archive = ZipArchive::new(File::open(path)?)?;
     ensure!(
         !archive.is_empty() && archive.len() <= MAX_FILES,

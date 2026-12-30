@@ -3,16 +3,33 @@ use font8x8::{BASIC_FONTS, UnicodeFonts};
 use image::{DynamicImage, ImageReader, Rgb, RgbImage, imageops};
 use std::io::Cursor;
 
-const PH_ASSETS: &str = "https://api.polyhaven.com/assets?type=textures";
+const PH_ALL: &str = "https://api.polyhaven.com/assets?type=all";
+const PH_KINDS: [&str; 3] = ["material", "hdri", "model"];
 const PAGE_SIZE: usize = 500;
 const TILE: u32 = 256;
 const CAPTION: u32 = 48;
 const MAX_PAGE: usize = 100;
 
-fn ac_url(query: &str, limit: usize, offset: usize) -> Result<String> {
+fn ph_type(kind: &str) -> Option<&'static str> {
+    match kind {
+        "material" => Some("textures"),
+        "hdri" => Some("hdris"),
+        "model" => Some("models"),
+        "all" => Some("all"),
+        _ => None,
+    }
+}
+
+fn matches_kind(item: &V, kind: &str) -> bool {
+    kind == "all" || item["kind"] == kind
+}
+
+fn ac_url(query: &str, kind: &str, limit: usize, offset: usize) -> Result<String> {
     let mut url = reqwest::Url::parse(AC)?;
     let mut params = url.query_pairs_mut();
-    params.append_pair("type", "material");
+    if kind != "all" {
+        params.append_pair("type", if kind == "model" { "3d-model" } else { kind });
+    }
     if !query.is_empty() {
         params.append_pair("q", query);
     }
@@ -24,11 +41,11 @@ fn ac_url(query: &str, limit: usize, offset: usize) -> Result<String> {
     Ok(url.into())
 }
 
-fn ph_url(query: &str, limit: usize, hdri: bool) -> Result<String> {
+fn ph_url(query: &str, limit: usize, asset_type: &str) -> Result<String> {
     let mut url = reqwest::Url::parse(&format!("{PH}/search"))?;
     url.query_pairs_mut()
         .append_pair("q", query)
-        .append_pair("t", if hdri { "hdris" } else { "textures" })
+        .append_pair("t", asset_type)
         .append_pair("limit", &limit.to_string());
     Ok(url.into())
 }
@@ -98,23 +115,25 @@ fn ph_catalog(raw: &V) -> Result<Vec<V>> {
         .context("PROTOCOL expected Poly Haven catalog")?;
     entries
         .iter()
-        .filter(|(_, row)| row["type"] == 1)
+        .filter(|(_, row)| matches!(row["type"].as_u64(), Some(0..=2)))
         .map(|(id, row)| checked_card("polyhaven", id, row))
         .collect()
 }
 
-fn ac_page(raw: &V) -> Result<Vec<V>> {
+fn ac_page(raw: &V, kind: &str) -> Result<Vec<V>> {
     let entries = raw["assets"]
         .as_array()
         .context("PROTOCOL expected ambientCG assets")?;
     entries
         .iter()
         .map(|row| {
+            let item = checked_card("ambientcg", s(&row["id"]), row)?;
             ensure!(
-                row["type"] == "material",
-                "PROTOCOL expected ambientCG material"
+                !s(&row["type"]).is_empty() && matches_kind(&item, kind),
+                "PROTOCOL unexpected ambientCG asset type {}",
+                row["type"]
             );
-            checked_card("ambientcg", s(&row["id"]), row)
+            Ok(item)
         })
         .collect()
 }
@@ -206,13 +225,19 @@ impl App {
         decorate_from(item, &self.local(), &self.lib);
     }
 
-    fn ac_search(&mut self, query: &str, count: usize, refresh: bool) -> Result<Vec<V>> {
+    fn ac_search(
+        &mut self,
+        query: &str,
+        kind: &str,
+        count: usize,
+        refresh: bool,
+    ) -> Result<Vec<V>> {
         let mut pages = Pages::default();
         let limit = count.min(PAGE_SIZE);
         let mut offset = 0;
         while pages.items.len() < count {
-            let raw = self.meta(&ac_url(query, limit, offset)?, refresh)?;
-            let page = ac_page(&raw)?;
+            let raw = self.meta(&ac_url(query, kind, limit, offset)?, refresh)?;
+            let page = ac_page(&raw, kind)?;
             let size = page.len();
             if size == 0 {
                 break;
@@ -235,22 +260,25 @@ impl App {
         Ok(pages.items)
     }
 
-    fn ph_search(&mut self, query: &str, count: usize, hdri: bool) -> Result<Vec<V>> {
-        let raw = self.meta(&ph_url(query, count, hdri)?, false)?;
+    fn ph_search(&mut self, query: &str, count: usize, kind: &str) -> Result<Vec<V>> {
+        let asset_type = ph_type(kind).context("NO_VARIANT unsupported Poly Haven kind")?;
+        let catalog_url = format!("{PH}/assets?type={asset_type}");
+        if query.is_empty() {
+            let catalog = self.meta(&catalog_url, false)?;
+            return Ok(ph_catalog(&catalog)?
+                .into_iter()
+                .filter(|item| matches_kind(item, kind))
+                .take(count)
+                .collect());
+        }
+        let raw = self.meta(&ph_url(query, count, asset_type)?, false)?;
         let hits = raw["results"]
             .as_array()
             .context("PROTOCOL expected Poly Haven results")?;
         if hits.is_empty() {
             return Ok(Vec::new());
         }
-        let catalog = self.meta(
-            if hdri {
-                "https://api.polyhaven.com/assets?type=hdris"
-            } else {
-                PH_ASSETS
-            },
-            false,
-        );
+        let catalog = self.meta(&catalog_url, false);
         if let Err(error) = &catalog {
             self.warnings.push(format!(
                 "Poly Haven catalog unavailable, using individual metadata. {error:#}"
@@ -268,10 +296,13 @@ impl App {
                     .and_then(|v| checked_card("polyhaven", id, &v))
             };
             match row {
-                Ok(mut card) => {
+                Ok(mut card) if matches_kind(&card, kind) => {
                     card["score"] = hit["score"].clone();
                     items.push(card);
                 }
+                Ok(_) => self
+                    .warnings
+                    .push(format!("Poly Haven returned an unexpected kind for {id}")),
                 Err(error) => {
                     let mut issue = issue(&format!("{error:#}")).1;
                     issue["asset_key"] = json!(format!("polyhaven:{id}"));
@@ -282,17 +313,31 @@ impl App {
         Ok(items)
     }
 
-    fn fallback(&self, source: &str, query: &str) -> Vec<V> {
+    fn fallback(&self, source: &str, query: &str, kind: &str) -> Vec<V> {
         let rows = if source == "polyhaven" {
-            self.cached_meta(PH_ASSETS)
+            let all = self
+                .cached_meta(PH_ALL)
                 .and_then(|v| ph_catalog(&v).ok())
+                .unwrap_or_default();
+            if all.is_empty() {
+                // Older caches hold separate provider catalogs for each asset type.
+                PH_KINDS
+                    .iter()
+                    .filter(|k| kind == "all" || kind == **k)
+                    .filter_map(|k| self.cached_meta(&format!("{PH}/assets?type={}", ph_type(k)?)))
+                    .filter_map(|v| ph_catalog(&v).ok())
+                    .flatten()
+                    .collect()
+            } else {
+                all
+            }
         } else {
             self.cached_meta("index")
                 .map(|v| list(&v["ambientcg"]).to_vec())
+                .unwrap_or_default()
         };
-        rows.unwrap_or_default()
-            .into_iter()
-            .filter(|item| matches_query(item, query))
+        rows.into_iter()
+            .filter(|item| matches_kind(item, kind) && matches_query(item, query))
             .collect()
     }
 
@@ -307,8 +352,8 @@ impl App {
                 !self.offline,
                 "OFFLINE_MISS catalog update requires network access"
             );
-            let ph = self.meta(PH_ASSETS, true).and_then(|v| ph_catalog(&v));
-            let ac = self.ac_search("", 50000, true);
+            let ph = self.meta(PH_ALL, true).and_then(|v| ph_catalog(&v));
+            let ac = self.ac_search("", "all", 50000, true);
             for (provider, result) in [("polyhaven", ph), ("ambientcg", ac)] {
                 match result {
                     Ok(rows) => {
@@ -344,6 +389,7 @@ impl App {
         kind: &str,
     ) -> Result<V> {
         let q = query.trim().to_lowercase();
+        let kind = if kind == "3d-model" { "model" } else { kind };
         ensure!(
             !q.is_empty() && q.chars().count() <= 100,
             "BAD_ARGUMENT query must contain 1 to 100 characters"
@@ -355,10 +401,11 @@ impl App {
         if let Some(path) = &sheet {
             check_png(path)?;
         }
+        let q = if q == "*" { "" } else { q.as_str() };
         let local: Vec<_> = self
             .local()
             .into_iter()
-            .filter(|(_, v)| v["kind"] == kind)
+            .filter(|(_, v)| matches_kind(v, kind))
             .collect();
         let cards = local_cards(&local, &self.lib, saved_only);
         let mut streams = Vec::new();
@@ -368,7 +415,7 @@ impl App {
             streams.push(
                 cards
                     .iter()
-                    .filter(|item| matches_query(item, &q))
+                    .filter(|item| matches_query(item, q))
                     .cloned()
                     .collect(),
             );
@@ -383,16 +430,19 @@ impl App {
             .iter()
             .filter(|name| !saved_only && *name != "local")
         {
-            if kind == "hdri" && source == "ambientcg" {
-                ensure!(sources.len() > 1, "NO_VARIANT HDRI requires Poly Haven");
+            if source == "polyhaven" && ph_type(kind).is_none() {
+                ensure!(
+                    sources.iter().any(|name| name != "polyhaven"),
+                    "NO_VARIANT Poly Haven has no {kind} catalog"
+                );
                 continue;
             }
             if !seen.insert(source) {
                 continue;
             }
             let response = match source.as_str() {
-                "polyhaven" => self.ph_search(&q, count, kind == "hdri"),
-                "ambientcg" => self.ac_search(&q, count, false),
+                "polyhaven" => self.ph_search(q, count, kind),
+                "ambientcg" => self.ac_search(q, kind, count, false),
                 _ => bail!("BAD_ARGUMENT unknown source"),
             };
             let (mut rows, mode) = match response {
@@ -408,11 +458,7 @@ impl App {
                     )
                 }
                 Err(error) => {
-                    let fallback = if kind == "hdri" {
-                        vec![]
-                    } else {
-                        self.fallback(source, &q)
-                    };
+                    let fallback = self.fallback(source, q, kind);
                     if self.offline && format!("{error:#}").contains("OFFLINE_MISS") {
                         self.warnings.push(format!("{source} has no cached search for this query. Using available local metadata."));
                         if !fallback.is_empty() {
@@ -428,7 +474,7 @@ impl App {
                 rows.extend(
                     cards
                         .iter()
-                        .filter(|item| item["source"] == *source && matches_query(item, &q))
+                        .filter(|item| item["source"] == *source && matches_query(item, q))
                         .cloned(),
                 );
             }
@@ -460,7 +506,7 @@ impl App {
             .iter()
             .any(|warning| warning.contains("stale=true"));
         let mut result = json!({
-            "query":query,"time_utc":now(),"limit":limit,"offset":offset,
+            "query":query,"kind":kind,"time_utc":now(),"limit":limit,"offset":offset,
             "sources":sources,"saved_only":saved_only,"coverage":coverage,"items":items,"stale":stale,
         });
         if let Some(path) = sheet {
@@ -503,24 +549,40 @@ fn local_preview(item: &V, local: &[(P, V)], library: &Path) -> Result<DynamicIm
     candidates.sort_by_key(|(path, _)| !path.starts_with(library));
     for (path, manifest) in candidates {
         let maps = list(&manifest["maps"]);
-        if let Some(map) = maps
-            .iter()
-            .find(|map| map["role"] == "base_color")
-            .or_else(|| maps.first())
+        let images = maps.iter().filter(|map| {
+            if map["role"] != "file" && !s(&map["role"]).starts_with("file_") {
+                return true;
+            }
+            // Avoid reading a scene or archive into memory merely to draw its tile.
+            matches!(
+                image::ImageFormat::from_path(s(&map["path"])),
+                Ok(image::ImageFormat::Png
+                    | image::ImageFormat::Jpeg
+                    | image::ImageFormat::WebP
+                    | image::ImageFormat::Hdr
+                    | image::ImageFormat::OpenExr)
+            )
+        });
+        for map in images
+            .clone()
+            .filter(|m| m["role"] == "base_color")
+            .chain(images.filter(|m| m["role"] != "base_color"))
         {
             let rel = s(&map["path"]);
-            let name = rel
-                .strip_prefix("maps/")
-                .context("INTEGRITY invalid local map path")?;
-            ensure!(safe(name), "INTEGRITY invalid local map path");
+            ensure!(rel.split('/').all(safe), "INTEGRITY invalid local map path");
             let file = path.join(rel);
             ensure!(
                 file.canonicalize()?.starts_with(path.canonicalize()?),
                 "INTEGRITY unsafe map path"
             );
+            if file.metadata()?.len() > 512 * M {
+                continue;
+            }
             let bytes = fs::read(file)?;
             ensure!(sha(&bytes) == s(&map["sha256"]), "INTEGRITY local map hash");
-            return decode_preview(&bytes, true);
+            if let Ok(image) = decode_preview(&bytes, true) {
+                return Ok(image);
+            }
         }
     }
     bail!("No local preview or source map")
@@ -616,7 +678,7 @@ impl App {
         } else {
             url
         };
-        let primary = if local_only || url.is_empty() {
+        let primary = if (local_only && !self.offline) || url.is_empty() {
             Err(anyhow::anyhow!("No provider thumbnail"))
         } else {
             self.thumb(url)
@@ -769,10 +831,45 @@ mod tests {
 
     #[test]
     fn query_encoding_and_empty_results() {
-        let url = ac_url("black leather & cloth", 16, 0).unwrap();
+        let url = ac_url("black leather & cloth", "material", 16, 0).unwrap();
         assert!(url.contains("q=black+leather+%26+cloth"));
-        assert!(ac_page(&json!({"assets":[]})).unwrap().is_empty());
-        assert!(ac_page(&json!({"error":"bad response"})).is_err());
+        assert!(ac_page(&json!({"assets":[]}), "all").unwrap().is_empty());
+        assert!(ac_page(&json!({"error":"bad response"}), "all").is_err());
+    }
+
+    #[test]
+    fn provider_filters_and_mixed_catalogs_preserve_asset_types() -> Result<()> {
+        assert!(ac_url("", "model", 12, 0)?.contains("type=3d-model"));
+        assert!(!ac_url("", "all", 12, 0)?.contains("type="));
+        assert_eq!(ph_type("model"), Some("models"));
+        assert_eq!(ph_type("decal"), None);
+        assert!(ph_url("oak", 10, "all")?.contains("t=all"));
+        let ac = json!({"assets":[{"id":"Apple","type":"3d-model"},{"id":"Paint","type":"decal"}]});
+        let rows = ac_page(&ac, "all")?;
+        assert_eq!(rows[0]["kind"], "model");
+        assert_eq!(rows[1]["kind"], "decal");
+        assert!(ac_page(&ac, "material").is_err());
+        let ph = ph_catalog(&json!({"chair":{"type":2},"light":{"type":0},"wood":{"type":1}}))?;
+        assert_eq!(ph.len(), 3);
+        assert_eq!(ph[0]["kind"], "model");
+        assert_eq!(ph[1]["kind"], "hdri");
+        assert_eq!(ph[2]["kind"], "material");
+        Ok(())
+    }
+
+    #[test]
+    fn local_package_preview_ignores_archives_and_prefers_available_images() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let sample = png(&RgbImage::new(8, 4))?;
+        fs::write(root.path().join("preview.png"), &sample)?;
+        let manifest = json!({"asset_key":"ambientcg:Graph", "maps":[
+            {"role":"file_001","path":"graph.zip"},
+            {"role":"file_002","path":"preview.png","sha256":sha(&sample)}
+        ]});
+        let local = [(root.path().to_owned(), manifest)];
+        let image = local_preview(&local[0].1, &local, root.path())?;
+        assert_eq!((image.width(), image.height()), (8, 4));
+        Ok(())
     }
 
     #[test]
